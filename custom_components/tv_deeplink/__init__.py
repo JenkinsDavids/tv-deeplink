@@ -23,8 +23,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
     session = async_get_clientsession(hass)
 
-    async def _dial(app: str, payload: str) -> dict:
-        url = f"http://{host}:8080/ws/apps/{app}"
+    async def _dial(app: str, payload: str, singular: bool = False) -> dict:
+        url = f"http://{host}:8080/ws/{'app' if singular else 'apps'}/{app}"
         async with session.post(url, data=payload.encode(),
                                 headers={"Content-Type": "text/plain"},
                                 timeout=10) as resp:
@@ -70,9 +70,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         title_id = str(call.data["title_id"]).strip()
         # Older Tizen Netflix honours metaTag over the remote websocket;
         # DIAL alone only opens the app on this TV.
-        meta = call.data.get("meta") or f"m={title_id}&source_type=4"
-        await _ws_deep_link(NETFLIX_APP_ID, meta)
-        return {"meta": meta}
+        meta = call.data.get("meta")
+        if meta:
+            await _ws_deep_link(NETFLIX_APP_ID, meta)
+            return {"meta": meta}
+        # NU7100-series (2018 Tizen 4) claim: v=<id> to singular /ws/app/
+        result = await _dial("Netflix", f"v={title_id}", singular=True)
+        return {"dial": result["status"]}
 
     async def _ws_key(key: str) -> None:
         name = base64.b64encode(b"TVDeepLink").decode()
