@@ -30,7 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def netflix_title(call: ServiceCall) -> None:
         title_id = str(call.data["title_id"]).strip()
         await _dial("Netflix",
-                    f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
+                    f"m={title_id}")
 
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
