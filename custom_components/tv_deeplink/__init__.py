@@ -27,7 +27,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async with session.post(url, data=payload.encode(),
                                 headers={"Content-Type": "text/plain"},
                                 timeout=10) as resp:
-            _LOGGER.info("DIAL %s -> %s", app, resp.status)
+            body = await resp.text()
+            _LOGGER.warning("DIAL %s -> %s headers=%s body=%s", app, resp.status,
+                            dict(resp.headers), body[:500])
             if resp.status >= 400:
                 raise RuntimeError(f"TV rejected {app} launch: HTTP {resp.status}")
 
@@ -65,6 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         title_id = str(call.data["title_id"]).strip()
         # Older Tizen Netflix honours metaTag over the remote websocket;
         # DIAL alone only opens the app on this TV.
+        await _dial("Netflix",
+                    f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
         await _ws_deep_link(NETFLIX_APP_ID, f"m={title_id}")
 
     async def youtube_video(call: ServiceCall) -> None:
