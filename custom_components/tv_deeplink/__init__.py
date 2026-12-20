@@ -69,18 +69,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         title_id = str(call.data["title_id"]).strip()
         # Older Tizen Netflix honours metaTag over the remote websocket;
         # DIAL alone only opens the app on this TV.
-        result = await _dial(
-            "Netflix",
-            f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
-        session = async_get_clientsession(hass)
-        for label, url in (("run", result["headers"].get("Location")),
-                           ("app", f"http://{host}:8080/ws/apps/Netflix")):
-            if not url:
-                continue
-            async with session.get(url) as resp:
-                result[f"{label}_status"] = resp.status
-                result[f"{label}_body"] = (await resp.text())[:3000]
-        return result
+        meta = call.data.get("meta") or f"m={title_id}&source_type=4"
+        await _ws_deep_link(NETFLIX_APP_ID, meta)
+        return {"meta": meta}
 
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
@@ -88,7 +79,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.services.async_register(
         DOMAIN, "netflix_title", netflix_title,
-        schema=vol.Schema({vol.Required("title_id"): cv.string}),
+        schema=vol.Schema({vol.Required("title_id"): cv.string,
+                           vol.Optional("meta"): cv.string}),
         supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "youtube_video", youtube_video,
