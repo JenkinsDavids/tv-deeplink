@@ -8,7 +8,7 @@ import ssl
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import homeassistant.helpers.config_validation as cv
 
@@ -22,7 +22,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
     session = async_get_clientsession(hass)
 
-    async def _dial(app: str, payload: str) -> None:
+    async def _dial(app: str, payload: str) -> dict:
         url = f"http://{host}:8080/ws/apps/{app}"
         async with session.post(url, data=payload.encode(),
                                 headers={"Content-Type": "text/plain"},
@@ -32,6 +32,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                             dict(resp.headers), body[:500])
             if resp.status >= 400:
                 raise RuntimeError(f"TV rejected {app} launch: HTTP {resp.status}")
+            return {"status": resp.status, "headers": dict(resp.headers),
+                    "body": body[:1000]}
 
     async def _ws_deep_link(app_id: str, meta_tag: str) -> None:
         name = base64.b64encode(b"TVDeepLink").decode()
@@ -63,13 +65,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             })
             await ws.close()
 
-    async def netflix_title(call: ServiceCall) -> None:
+    async def netflix_title(call: ServiceCall) -> ServiceResponse:
         title_id = str(call.data["title_id"]).strip()
         # Older Tizen Netflix honours metaTag over the remote websocket;
         # DIAL alone only opens the app on this TV.
-        await _dial("Netflix",
-                    f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
+        result = await _dial(
+            "Netflix",
+            f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
         await _ws_deep_link(NETFLIX_APP_ID, f"m={title_id}")
+        return result
 
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
@@ -77,7 +81,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.services.async_register(
         DOMAIN, "netflix_title", netflix_title,
-        schema=vol.Schema({vol.Required("title_id"): cv.string}))
+        schema=vol.Schema({vol.Required("title_id"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "youtube_video", youtube_video,
         schema=vol.Schema({vol.Required("video_id"): cv.string}))
