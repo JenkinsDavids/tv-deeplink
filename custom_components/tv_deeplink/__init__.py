@@ -1,6 +1,7 @@
 """TV Deep Link: launch Netflix titles / YouTube videos on a Samsung TV."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -73,9 +74,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await _ws_deep_link(NETFLIX_APP_ID, meta)
         return {"meta": meta}
 
+    async def _ws_key(key: str) -> None:
+        name = base64.b64encode(b"TVDeepLink").decode()
+        token = entry.data.get("token")
+        url = (f"wss://{host}:8002/api/v2/channels/samsung.remote.control"
+               f"?name={name}" + (f"&token={token}" if token else ""))
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        async with session.ws_connect(url, ssl=ctx, timeout=15) as ws:
+            await ws.receive_json(timeout=20)
+            await ws.send_json({
+                "method": "ms.remote.control",
+                "params": {"Cmd": "Click", "DataOfCmd": key,
+                           "Option": "false", "TypeOfRemote": "SendRemoteKey"},
+            })
+            await ws.close()
+
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
         await _dial("YouTube", f"v={video_id}")
+        # YouTube shows a sign-in prompt first; OK dismisses it and the
+        # requested video then plays (verified 20 Dec 2026).
+        await asyncio.sleep(5)
+        await _ws_key("KEY_ENTER")
 
     hass.services.async_register(
         DOMAIN, "netflix_title", netflix_title,
