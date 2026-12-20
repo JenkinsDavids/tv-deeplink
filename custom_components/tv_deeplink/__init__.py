@@ -1,7 +1,10 @@
-"""TV Deep Link: launch Netflix titles / YouTube videos via DIAL."""
+"""TV Deep Link: launch Netflix titles / YouTube videos on a Samsung TV."""
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import ssl
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
@@ -12,6 +15,7 @@ import homeassistant.helpers.config_validation as cv
 from .const import CONF_HOST, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+NETFLIX_APP_ID = "11101200001"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -27,10 +31,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if resp.status >= 400:
                 raise RuntimeError(f"TV rejected {app} launch: HTTP {resp.status}")
 
+    async def _ws_deep_link(app_id: str, meta_tag: str) -> None:
+        name = base64.b64encode(b"TVDeepLink").decode()
+        token = entry.data.get("token", "")
+        url = (f"wss://{host}:8002/api/v2/channels/samsung.remote.control"
+               f"?name={name}" + (f"&token={token}" if token else ""))
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        async with session.ws_connect(url, ssl=ctx, timeout=15) as ws:
+            # First message carries pairing token (TV may prompt to allow).
+            msg = await ws.receive_json(timeout=20)
+            _LOGGER.info("TV WS connect: %s", msg.get("event"))
+            new_token = (msg.get("data") or {}).get("token")
+            if new_token and new_token != token:
+                hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, "token": new_token})
+            await ws.send_json({
+                "method": "ms.channel.emit",
+                "params": {
+                    "event": "ed.apps.launch",
+                    "to": "host",
+                    "data": {
+                        "action_type": "DEEP_LINK",
+                        "appId": app_id,
+                        "metaTag": meta_tag,
+                    },
+                },
+            })
+            await ws.close()
+
     async def netflix_title(call: ServiceCall) -> None:
         title_id = str(call.data["title_id"]).strip()
-        await _dial("Netflix",
-                    f"m={title_id}")
+        # Older Tizen Netflix honours metaTag over the remote websocket;
+        # DIAL alone only opens the app on this TV.
+        await _ws_deep_link(NETFLIX_APP_ID, f"m={title_id}")
 
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
