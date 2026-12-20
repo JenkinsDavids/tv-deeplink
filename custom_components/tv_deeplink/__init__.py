@@ -72,7 +72,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         result = await _dial(
             "Netflix",
             f"m=https://www.netflix.com/watch/{title_id}&source_type=4")
-        await _ws_deep_link(NETFLIX_APP_ID, f"m={title_id}")
+        run_url = result["headers"].get("Location")
+        if run_url:
+            session = async_get_clientsession(hass)
+            async with session.get(run_url) as resp:
+                result["run_status"] = resp.status
+                result["run_headers"] = dict(resp.headers)
+                result["run_body"] = (await resp.text())[:2000]
         return result
 
     async def youtube_video(call: ServiceCall) -> None:
