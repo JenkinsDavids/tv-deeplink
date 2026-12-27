@@ -97,11 +97,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def youtube_video(call: ServiceCall) -> None:
         video_id = str(call.data["video_id"]).strip()
-        await _dial("YouTube", f"v={video_id}")
+        # Optional playlist: v=<id>&list=<id> should queue the rest
+        # (anonymous TLGG lists from watch_videos included). Untested on
+        # this TV until 27 Dec 2026 evening.
+        playlist_id = str(call.data.get("playlist_id", "")).strip()
+        payload = f"v={video_id}" + (f"&list={playlist_id}" if playlist_id else "")
+        await _dial("YouTube", payload)
         # YouTube shows a sign-in prompt first; OK dismisses it and the
-        # requested video then plays (verified 20 Dec 2026).
-        await asyncio.sleep(5)
-        await _ws_key("KEY_ENTER")
+        # requested video then plays (verified 20 Dec 2026). From a cold
+        # TV wake the prompt takes a while to appear (27 Dec 2026 arrival:
+        # single OK at 5s missed, prompt still up; David: leave it about
+        # a minute). Press OK at 20s, 40s and 60s; extra OKs on a
+        # playing video only flash the controls.
+        for delay in (20, 20, 20):
+            await asyncio.sleep(delay)
+            try:
+                await _ws_key("KEY_ENTER")
+            except Exception as err:  # keep trying; TV may still be waking
+                _LOGGER.warning("YouTube OK press failed: %s", err)
 
     hass.services.async_register(
         DOMAIN, "netflix_title", netflix_title,
@@ -110,7 +123,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "youtube_video", youtube_video,
-        schema=vol.Schema({vol.Required("video_id"): cv.string}))
+        schema=vol.Schema({vol.Required("video_id"): cv.string,
+                           vol.Optional("playlist_id"): cv.string}))
     return True
 
 
