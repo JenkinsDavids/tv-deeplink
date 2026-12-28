@@ -137,14 +137,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             for event in ("ed.edenApp.get", "ed.installedApp.get"):
                 await ws.send_json({"method": "ms.channel.emit", "params": {
                     "event": event, "to": "host", "data": ""}})
-            try:
-                while True:
-                    msg = await ws.receive_json(timeout=12)
-                    messages.append(msg)
-                    if len(messages) >= 10:
-                        break
-            except Exception:
-                pass
+            loop = asyncio.get_event_loop()
+            deadline = loop.time() + 10
+            while loop.time() < deadline and len(messages) < 10:
+                try:
+                    msg = await ws.receive_json(
+                        timeout=max(1, deadline - loop.time()))
+                except Exception:
+                    break
+                messages.append(msg)
         summary = []
         for msg in messages:
             data = msg.get("data") or {}
