@@ -123,6 +123,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 _LOGGER.warning("YouTube OK press failed: %s", err)
 
     async def eden_query(call: ServiceCall) -> ServiceResponse:
+        try:
+            return await _eden_query_inner()
+        except Exception as err:
+            import traceback
+            return {"error": repr(err), "trace": traceback.format_exc()[-3000:]}
+
+    async def _eden_query_inner() -> ServiceResponse:
         """Query ed.edenApp.get / ed.installedApp.get; return Netflix slice."""
         name = base64.b64encode(b"TVDeepLink").decode()
         token = entry.data.get("token", "")
