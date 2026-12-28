@@ -74,8 +74,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if meta:
             await _ws_deep_link(NETFLIX_APP_ID, meta)
             return {"meta": meta}
-        # NU7100-series (2018 Tizen 4) claim: v=<id> to singular /ws/app/
-        result = await _dial("Netflix", f"v={title_id}", singular=True)
+        # Netflix DIAL payload is m=<watch URL>&source_type=4, NOT v=<id>
+        # (that's YouTube). v= only opened the app on this TV (Dec 2026).
+        # Same protocol Netflix co-developed for Chromecast; confirmed
+        # pattern in Hybirdss/smartest-tv DIAL driver, 2026.
+        result = await _dial(
+            "Netflix",
+            f"m=https://www.netflix.com/watch/{title_id}&source_type=4",
+            singular=True)
         return {"dial": result["status"]}
 
     async def _ws_key(key: str) -> None:
