@@ -145,11 +145,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await ws.send_json({"method": "ms.channel.emit", "params": {
                     "event": event, "to": "host", "data": ""}})
             loop = asyncio.get_event_loop()
-            deadline = loop.time() + 10
+            deadline = loop.time() + 8
             while loop.time() < deadline and len(messages) < 10:
                 try:
-                    msg = await ws.receive_json(
-                        timeout=max(1, deadline - loop.time()))
+                    msg = await asyncio.wait_for(ws.receive_json(), timeout=max(1, deadline - loop.time()))
                 except Exception:
                     break
                 messages.append(msg)
