@@ -122,6 +122,59 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             except Exception as err:  # keep trying; TV may still be waking
                 _LOGGER.warning("YouTube OK press failed: %s", err)
 
+    async def eden_query(call: ServiceCall) -> ServiceResponse:
+        """Query ed.edenApp.get / ed.installedApp.get; return Netflix slice."""
+        name = base64.b64encode(b"TVDeepLink").decode()
+        token = entry.data.get("token", "")
+        url = (f"wss://{host}:8002/api/v2/channels/samsung.remote.control"
+               f"?name={name}" + (f"&token={token}" if token else ""))
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        messages = []
+        async with session.ws_connect(url, ssl=ctx, timeout=15) as ws:
+            await ws.receive_json(timeout=20)
+            for event in ("ed.edenApp.get", "ed.installedApp.get"):
+                await ws.send_json({"method": "ms.channel.emit", "params": {
+                    "event": event, "to": "host", "data": ""}})
+            try:
+                while True:
+                    msg = await ws.receive_json(timeout=12)
+                    messages.append(msg)
+                    if len(messages) >= 10:
+                        break
+            except Exception:
+                pass
+        summary = []
+        for msg in messages:
+            data = msg.get("data") or {}
+            apps = data.get("data") if isinstance(data, dict) else None
+            entry_sum = {"event": msg.get("event"),
+                         "keys": list(msg.keys()),
+                         "data_keys": list(data.keys()) if isinstance(data, dict) else type(data).__name__}
+            if isinstance(apps, list):
+                entry_sum["app_count"] = len(apps)
+                entry_sum["app_names"] = [a.get("name") for a in apps if isinstance(a, dict)][:60]
+                entry_sum["netflix"] = [a for a in apps if isinstance(a, dict)
+                                        and "netflix" in str(a.get("name", "")).lower()]
+            else:
+                entry_sum["raw"] = str(msg)[:2000]
+            summary.append(entry_sum)
+        _LOGGER.warning("Eden query summary: %s", json.dumps(summary)[:4000])
+        return {"messages": summary}
+
+    async def app_launch(call: ServiceCall) -> ServiceResponse:
+        await _ws_deep_link(str(call.data["app_id"]), str(call.data.get("meta", "")))
+        return {"app_id": str(call.data["app_id"]), "meta": str(call.data.get("meta", ""))}
+
+    hass.services.async_register(
+        DOMAIN, "eden_query", eden_query,
+        schema=vol.Schema({}), supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register(
+        DOMAIN, "app_launch", app_launch,
+        schema=vol.Schema({vol.Required("app_id"): cv.string,
+                           vol.Optional("meta"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "netflix_title", netflix_title,
         schema=vol.Schema({vol.Required("title_id"): cv.string,
@@ -137,4 +190,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.services.async_remove(DOMAIN, "netflix_title")
     hass.services.async_remove(DOMAIN, "youtube_video")
+    hass.services.async_remove(DOMAIN, "eden_query")
+    hass.services.async_remove(DOMAIN, "app_launch")
     return True
